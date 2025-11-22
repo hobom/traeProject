@@ -1,0 +1,116 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: traeproject-ingress
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/cors-allow-methods: "GET, POST, PUT, DELETE, OPTIONS"
+    nginx.ingress.kubernetes.io/cors-allow-credentials: "true"
+    nginx.ingress.kubernetes.io/cors-allow-headers: "Origin, Content-Type, Accept, Authorization, X-Requested-With"
+    # 如果启用HTTPS，需要添加证书相关配置
+    # kubernetes.io/tls-acme: "true"
+spec:
+  rules:
+  - host: traeproject.local
+    http:
+      paths:
+      # 前端应用
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: frontend-service
+            port:
+              number: 80
+      # 后端API
+      - path: /api/
+        pathType: Prefix
+        backend:
+          service:
+            name: backend-service
+            port:
+              number: 8000
+      # 静态资源
+      - path: /static/
+        pathType: Prefix
+        backend:
+          service:
+            name: backend-service
+            port:
+              number: 8000
+      - path: /media/
+        pathType: Prefix
+        backend:
+          service:
+            name: backend-service
+            port:
+              number: 8000
+  # TLS配置（可选）
+  # tls:
+  # - hosts:
+  #   - traeproject.local
+  #   secretName: traeproject-tls
+---
+# 如果没有默认的Ingress Controller，可以部署Nginx Ingress Controller
+# 以下是简化的部署配置，可以根据需要调整
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-ingress-controller
+  namespace: default
+  labels:
+    app: nginx-ingress
+    component: controller
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: nginx-ingress
+      component: controller
+  template:
+    metadata:
+      labels:
+        app: nginx-ingress
+        component: controller
+    spec:
+      containers:
+      - name: controller
+        image: nginx/nginx-ingress:latest
+        ports:
+        - containerPort: 80
+        - containerPort: 443
+        args:
+        - /nginx-ingress-controller
+        - --publish-service=$(POD_NAMESPACE)/nginx-ingress-controller
+        env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        resources:
+          limits:
+            cpu: "1"
+            memory: "1Gi"
+          requests:
+            cpu: "500m"
+            memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx-ingress-controller
+  namespace: default
+spec:
+  selector:
+    app: nginx-ingress
+    component: controller
+  ports:
+  - port: 80
+    targetPort: 80
+    nodePort: 30080
+  - port: 443
+    targetPort: 443
+    nodePort: 30443
+  type: NodePort
